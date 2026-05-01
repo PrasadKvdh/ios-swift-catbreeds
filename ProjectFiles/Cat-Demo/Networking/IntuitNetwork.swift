@@ -10,11 +10,33 @@ class Network {
     /// - badUrl: URL could not be created
     /// - responseError: The request was unsuccessful due to an error
     /// - responseNoData: The request returned no usable data
-    enum NetworkError: Int {
+    enum NetworkError: Error, LocalizedError {
         case badUrl
-        case responseError
+        case invalidRequest
+        case invalidResponse
+        case responseError(Int)
+        case ImageDataError
         case responseNoData
         case decodeError
+        
+        var errorDescription: String? {
+            switch self {
+            case .badUrl:
+                return "Bad Url"
+            case .invalidRequest:
+                return "Invalid Request"
+            case .invalidResponse:
+                return "Invalid Response"
+            case .responseNoData:
+                return "Empty Response"
+            case .responseError(let code):
+                return "Response Error with code: \(code)"
+            case .ImageDataError:
+                return "Image Data Error"
+            case .decodeError:
+                return "Decode error"
+            }
+        }
     }
     
     /// FetchCatBreeds - retrieve a list of cat breeds from The Cat API
@@ -24,22 +46,24 @@ class Network {
         
         /// Create the URL for the request
         guard let url = URL(string: "https://api.thecatapi.com/v1/breeds?limit=10&page=0") else {
-            let error = NSError(domain: "Network.fetchCats", code: NetworkError.badUrl.rawValue, userInfo: nil)
-            return completion(Result.failure(error))
+            return completion(Result.failure(NetworkError.badUrl))
         }
         
         /// Start a data task for the URL
-        URLSession.shared.dataTask(with: url) { (data, _, error) in
+        URLSession.shared.dataTask(with: url) { (data, response, error) in
             /// Check against errors
-            guard error == nil else {
-                let error = NSError(domain: "Network.fetchCats", code: NetworkError.responseError.rawValue, userInfo: nil)
-                return completion(Result.failure(error))
+            guard error == nil,
+                  let urlResponse = response as? HTTPURLResponse else {
+                return completion(Result.failure(NetworkError.invalidResponse))
+            }
+            
+            guard (200...299).contains(urlResponse.statusCode) else {
+                return completion(Result.failure(NetworkError.responseError(urlResponse.statusCode)))
             }
             
             /// Check for non-nil response data
             guard let data = data else {
-                let error = NSError(domain: "Network.fetchCats", code: NetworkError.responseNoData.rawValue, userInfo: nil)
-                return completion(Result.failure(error))
+                return completion(Result.failure(NetworkError.responseNoData))
             }
             
             do {
@@ -53,8 +77,8 @@ class Network {
 
             } catch {
                 /// Unable to decode the response
-                let error = NSError(domain: "Network.decode", code: NetworkError.decodeError.rawValue, userInfo: nil)
-                return completion(Result.failure(error))
+                print("Error occured: \(error.localizedDescription)")
+                return completion(Result.failure(NetworkError.decodeError))
             }
         }.resume()
     }
@@ -66,19 +90,16 @@ class Network {
     class func fetchCatImage(breedId: String, completion: @escaping (Swift.Result<UIImage, Error>) -> Void) {
 
         guard let url = URL(string: "https://api.thecatapi.com/v1/images/search?breed_ids=\(breedId)&include_breeds=true") else {
-            let error = NSError(domain: "Network.fetchCatDetails", code: NetworkError.badUrl.rawValue, userInfo: nil)
-            return completion(Result.failure(error))
+            return completion(Result.failure(NetworkError.badUrl))
         }
         
         URLSession.shared.dataTask(with: url) { (data, _, error) in
             guard error == nil else {
-                let error = NSError(domain: "Network.fetchCatDetails", code: NetworkError.responseError.rawValue, userInfo: nil)
-                return completion(Result.failure(error))
+                return completion(Result.failure(NetworkError.invalidResponse))
             }
             
             guard let data = data else {
-                let error = NSError(domain: "Network.fetchCatDetails", code: NetworkError.responseNoData.rawValue, userInfo: nil)
-                return completion(Result.failure(error))
+                return completion(Result.failure(NetworkError.responseNoData))
             }
             
             do {
@@ -87,28 +108,23 @@ class Network {
                 catDetails = try JSONDecoder().decode([CatDetails].self, from: data)
                 
                 guard let catDetailImageUrl = catDetails.first?.url else {
-                    let error = NSError(domain: "Network.fetchCatDetails", code: NetworkError.responseNoData.rawValue, userInfo: nil)
-                    return completion(Result.failure(error))
+                    return completion(Result.failure(NetworkError.responseNoData))
                 }
                 
                 guard let catImageUrl = URL(string: catDetailImageUrl) else {
-                    let error = NSError(domain: "Network.fetchCatDetails", code: NetworkError.responseNoData.rawValue, userInfo: nil)
-                    return completion(Result.failure(error))
+                    return completion(Result.failure(NetworkError.badUrl))
                 }
                 
                 let imageData = try Data(contentsOf: catImageUrl)
                 
                 guard let image = UIImage(data: imageData) else {
-                    let error = NSError(domain: "Network.fetchCatDetails", code: NetworkError.responseNoData.rawValue, userInfo: nil)
-                    return completion(Result.failure(error))
+                    return completion(Result.failure(NetworkError.ImageDataError))
                 }
                 
                 completion(.success(image))
 
             } catch {
-
-                let error = NSError(domain: "Network.decode", code: NetworkError.decodeError.rawValue, userInfo: nil)
-                return completion(Result.failure(error))
+                return completion(Result.failure(NetworkError.decodeError))
             }
 
         }.resume()

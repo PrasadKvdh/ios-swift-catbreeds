@@ -35,12 +35,11 @@ extension ViewController: UITableViewDataSource, UITableViewDelegate {
     }
     
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath)  {
-        guard let cat = viewModel.catBreeds?[indexPath.row],
-              let catId = cat.id else {
+        guard let cat = viewModel.catBreeds?[indexPath.row] else {
             return
         }
         
-        viewModel.getCatImage(breedId: catId)
+        viewModel.getCatImage(breedId: cat.id)
     }
 }
 
